@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>運動計次計時器</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f3f4f6;color:#111827;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
+.app{max-width:520px;min-height:100svh;margin:auto;padding:24px 18px 32px;display:flex;flex-direction:column}
+h1{text-align:center;font-size:25px;margin:8px 0 22px}
+.card{background:white;border-radius:24px;padding:22px;box-shadow:0 5px 25px rgba(0,0,0,.07)}
+.time{font-variant-numeric:tabular-nums;text-align:center;font-size:76px;font-weight:700;letter-spacing:2px;margin:10px 0 8px}
+.status{text-align:center;color:#6b7280;height:24px}
+.settings{display:flex;gap:10px;align-items:center;justify-content:center;margin:15px 0}
+.settings input{width:105px;font-size:20px;text-align:center;padding:10px;border:1px solid #d1d5db;border-radius:12px}
+button{border:0;border-radius:16px;font:inherit;font-weight:700;cursor:pointer}
+.main{width:100%;padding:16px;font-size:20px;background:#111827;color:white}
+.row{display:flex;gap:12px;margin-top:12px}
+.row button{flex:1;padding:13px;background:#e5e7eb}
+.countbox{text-align:center;margin:25px 0 12px}
+.label{color:#6b7280;font-size:17px}
+.count{font-variant-numeric:tabular-nums;font-size:82px;font-weight:800;line-height:1.05;margin:5px 0 15px}
+.plus{width:100%;padding:22px;font-size:32px;background:#111827;color:white}
+.minus{width:100%;padding:12px;font-size:18px;background:#e5e7eb;margin-top:10px}
+.result{margin-top:20px;background:#f9fafb;border-radius:18px;padding:15px;text-align:center;display:none}
+.result strong{font-size:25px}
+.small{font-size:14px;color:#6b7280;margin-top:5px}
+@media(max-height:700px){.time{font-size:60px}.count{font-size:65px}.app{padding-top:10px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🏃 運動計次計時器</h1>
+  <div class="card">
+    <div class="time" id="time">00:30</div>
+    <div class="status" id="status">準備開始</div>
+
+    <div class="settings">
+      <label for="seconds">時間</label>
+      <input id="seconds" type="number" min="1" max="3600" value="30">
+      <span>秒</span>
+    </div>
+
+    <button class="main" id="start">開始</button>
+    <div class="row">
+      <button id="resetTime">重設時間</button>
+      <button id="resetAll">全部重設</button>
+    </div>
+
+    <div class="countbox">
+      <div class="label">完成次數</div>
+      <div class="count" id="count">0</div>
+      <button class="plus" id="plus">＋ 1</button>
+      <button class="minus" id="minus">− 1</button>
+    </div>
+
+    <div class="result" id="result">
+      <div>本次完成</div>
+      <strong id="resultCount">0 次</strong>
+      <div class="small" id="resultRate"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let duration = 30, remaining = 30, count = 0, timer = null, running = false;
+
+const $ = id => document.getElementById(id);
+function fmt(s){
+  const m = Math.floor(s/60), sec = s%60;
+  return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
+}
+function render(){
+  $('time').textContent = fmt(remaining);
+  $('count').textContent = count;
+  $('start').textContent = running ? '暫停' : (remaining < duration ? '繼續' : '開始');
+}
+function finish(){
+  clearInterval(timer); timer=null; running=false;
+  $('status').textContent = '時間到！';
+  $('start').textContent = '重新開始';
+  $('result').style.display='block';
+  $('resultCount').textContent = count + ' 次';
+  const mins = duration/60;
+  $('resultRate').textContent = mins ? '每分鐘約 ' + (count/mins).toFixed(1) + ' 次' : '';
+  if(navigator.vibrate) navigator.vibrate([180,100,180]);
+  try{
+    const C = window.AudioContext || window.webkitAudioContext;
+    if(C){ const c=new C(),o=c.createOscillator(),g=c.createGain();
+      o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;
+      o.start();o.stop(c.currentTime+.35);
+    }
+  }catch(e){}
+}
+function startPause(){
+  if(running){
+    clearInterval(timer); timer=null; running=false;
+    $('status').textContent='已暫停';
+  }else{
+    if(remaining<=0){remaining=duration;count=0;$('result').style.display='none'}
+    running=true; $('status').textContent='進行中';
+    timer=setInterval(()=>{
+      remaining--;
+      if(remaining<=0){remaining=0;render();finish();return}
+      render();
+    },1000);
+  }
+  render();
+}
+$('start').onclick=startPause;
+$('plus').onclick=()=>{count++;render();};
+$('minus').onclick=()=>{if(count>0)count--;render();};
+$('seconds').onchange=()=>{
+  let v=parseInt($('seconds').value)||30; v=Math.max(1,Math.min(3600,v));
+  $('seconds').value=v;
+  if(!running){duration=v;remaining=v;$('status').textContent='準備開始';$('result').style.display='none';render();}
+};
+$('resetTime').onclick=()=>{
+  clearInterval(timer);timer=null;running=false;
+  duration=Math.max(1,parseInt($('seconds').value)||30);remaining=duration;
+  $('status').textContent='準備開始';$('result').style.display='none';render();
+};
+$('resetAll').onclick=()=>{
+  clearInterval(timer);timer=null;running=false;duration=30;remaining=30;count=0;
+  $('seconds').value=30;$('status').textContent='準備開始';$('result').style.display='none';render();
+};
+render();
+</script>
+</body>
+</html>

@@ -8,26 +8,34 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:#f3f4f6;color:#111827;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
-.app{max-width:520px;min-height:100svh;margin:auto;padding:24px 18px 32px;display:flex;flex-direction:column}
+.app{max-width:520px;min-height:100svh;margin:auto;padding:24px 18px 32px}
+.card{background:#fff;border-radius:24px;padding:22px;box-shadow:0 5px 25px rgba(0,0,0,.07)}
 h1{text-align:center;font-size:25px;margin:8px 0 22px}
-.card{background:white;border-radius:24px;padding:22px;box-shadow:0 5px 25px rgba(0,0,0,.07)}
-.time{font-variant-numeric:tabular-nums;text-align:center;font-size:76px;font-weight:700;letter-spacing:2px;margin:10px 0 8px}
+.time{text-align:center;font-size:76px;font-weight:700;font-variant-numeric:tabular-nums;margin:10px 0 8px}
 .status{text-align:center;color:#6b7280;height:24px}
-.settings{display:flex;gap:10px;align-items:center;justify-content:center;margin:15px 0}
-.settings input{width:105px;font-size:20px;text-align:center;padding:10px;border:1px solid #d1d5db;border-radius:12px}
+.wheel-settings{display:flex;gap:24px;justify-content:center;margin:18px 0}
+.wheel-wrap{display:flex;align-items:center;gap:6px}
+.wheel-wrap>span{font-size:13px;color:#6b7280}
+.wheel{width:84px;height:132px;overflow-y:scroll;scroll-snap-type:y mandatory;border-radius:16px;border:1px solid #e5e7eb;background:#f9fafb;scrollbar-width:none;position:relative}
+.wheel::-webkit-scrollbar{display:none}
+.wheel::before,.wheel::after{content:"";display:block;height:44px}
+.wheel-item{height:44px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;font-size:21px;color:#9ca3af;font-variant-numeric:tabular-nums}
+.wheel-item.selected{color:#111827;font-weight:800;font-size:25px}
+.wheel-highlight{position:absolute;left:6px;right:6px;top:44px;height:44px;border-top:1px solid #d1d5db;border-bottom:1px solid #d1d5db;pointer-events:none;border-radius:8px}
+.wheel-fade{position:absolute;inset:0;pointer-events:none;border-radius:16px;box-shadow:inset 0 40px 26px -25px #f9fafb,inset 0 -40px 26px -25px #f9fafb}
 button{border:0;border-radius:16px;font:inherit;font-weight:700;cursor:pointer}
-.main{width:100%;padding:16px;font-size:20px;background:#111827;color:white}
+.main{width:100%;padding:16px;font-size:20px;background:#111827;color:#fff}
 .row{display:flex;gap:12px;margin-top:12px}
 .row button{flex:1;padding:13px;background:#e5e7eb}
 .countbox{text-align:center;margin:25px 0 12px}
 .label{color:#6b7280;font-size:17px}
-.count{font-variant-numeric:tabular-nums;font-size:82px;font-weight:800;line-height:1.05;margin:5px 0 15px}
-.plus{width:100%;padding:22px;font-size:32px;background:#111827;color:white}
+.count{font-size:82px;font-weight:800;font-variant-numeric:tabular-nums;margin:5px 0 15px}
+.plus{width:100%;padding:22px;font-size:32px;background:#111827;color:#fff}
 .minus{width:100%;padding:12px;font-size:18px;background:#e5e7eb;margin-top:10px}
 .result{margin-top:20px;background:#f9fafb;border-radius:18px;padding:15px;text-align:center;display:none}
 .result strong{font-size:25px}
 .small{font-size:14px;color:#6b7280;margin-top:5px}
-@media(max-height:700px){.time{font-size:60px}.count{font-size:65px}.app{padding-top:10px}}
+@media(max-height:700px){.time{font-size:60px}.count{font-size:65px}}
 </style>
 </head>
 <body>
@@ -37,17 +45,13 @@ button{border:0;border-radius:16px;font:inherit;font-weight:700;cursor:pointer}
     <div class="time" id="time">00:30</div>
     <div class="status" id="status">準備開始</div>
 
-    <div class="settings">
-      <label for="seconds">時間</label>
-      <input id="seconds" type="number" min="1" max="3600" value="30">
-      <span>秒</span>
+    <div class="wheel-settings">
+      <div class="wheel-wrap"><div class="wheel" id="minuteWheel"></div><span>分</span></div>
+      <div class="wheel-wrap"><div class="wheel" id="secondWheel"></div><span>秒</span></div>
     </div>
 
     <button class="main" id="start">開始</button>
-    <div class="row">
-      <button id="resetTime">重設時間</button>
-      <button id="resetAll">全部重設</button>
-    </div>
+    <div class="row"><button id="resetTime">重設時間</button><button id="resetAll">全部重設</button></div>
 
     <div class="countbox">
       <div class="label">完成次數</div>
@@ -63,69 +67,58 @@ button{border:0;border-radius:16px;font:inherit;font-weight:700;cursor:pointer}
     </div>
   </div>
 </div>
-
 <script>
-let duration = 30, remaining = 30, count = 0, timer = null, running = false;
-
-const $ = id => document.getElementById(id);
-function fmt(s){
-  const m = Math.floor(s/60), sec = s%60;
-  return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
-}
+let duration=30,remaining=30,count=0,timer=null,running=false,preCountdown=false,preLeft=0;
+let selectedMinute=0,selectedSecond=30;
+const ITEM_H=44;
+const $=id=>document.getElementById(id);
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function render(){
-  $('time').textContent = fmt(remaining);
-  $('count').textContent = count;
-  $('start').textContent = running ? '暫停' : (remaining < duration ? '繼續' : '開始');
+  $('time').textContent=preCountdown?preLeft:fmt(remaining);
+  $('count').textContent=count;
+  $('start').textContent=preCountdown?'取消':(running?'暫停':(remaining<duration?'繼續':'開始'));
 }
+function updateDuration(){
+  if(running||preCountdown)return;
+  duration=selectedMinute*60+selectedSecond;
+  if(duration<=0){selectedSecond=1;duration=1;$('secondWheel').scrollTop=ITEM_H}
+  remaining=duration;$('status').textContent='準備開始';$('result').style.display='none';render();
+}
+function setupWheel(id,max,initial,cb){
+  const el=$(id);
+  for(let i=0;i<=max;i++){
+    const item=document.createElement('div');item.className='wheel-item';item.dataset.value=i;item.textContent=String(i).padStart(2,'0');el.appendChild(item);
+  }
+  const h=document.createElement('div');h.className='wheel-highlight';el.appendChild(h);
+  const f=document.createElement('div');f.className='wheel-fade';el.appendChild(f);
+  function select(v,smooth=false){
+    v=Math.max(0,Math.min(max,v));el.scrollTo({top:v*ITEM_H,behavior:smooth?'smooth':'auto'});
+    el.querySelectorAll('.wheel-item').forEach(n=>n.classList.toggle('selected',Number(n.dataset.value)===v));cb(v);
+  }
+  let t;el.addEventListener('scroll',()=>{clearTimeout(t);t=setTimeout(()=>select(Math.round(el.scrollTop/ITEM_H),true),90)},{passive:true});
+  setTimeout(()=>select(initial,false),0);
+}
+setupWheel('minuteWheel',59,0,v=>{selectedMinute=v;updateDuration()});
+setupWheel('secondWheel',59,30,v=>{selectedSecond=v;updateDuration()});
+function beep(){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(c.currentTime+.35)}catch(e){}}
 function finish(){
-  clearInterval(timer); timer=null; running=false;
-  $('status').textContent = '時間到！';
-  $('start').textContent = '重新開始';
-  $('result').style.display='block';
-  $('resultCount').textContent = count + ' 次';
-  const mins = duration/60;
-  $('resultRate').textContent = mins ? '每分鐘約 ' + (count/mins).toFixed(1) + ' 次' : '';
-  if(navigator.vibrate) navigator.vibrate([180,100,180]);
-  try{
-    const C = window.AudioContext || window.webkitAudioContext;
-    if(C){ const c=new C(),o=c.createOscillator(),g=c.createGain();
-      o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;
-      o.start();o.stop(c.currentTime+.35);
-    }
-  }catch(e){}
+  clearInterval(timer);timer=null;running=false;preCountdown=false;$('status').textContent='時間到！';$('result').style.display='block';$('resultCount').textContent=count+' 次';$('resultRate').textContent='每分鐘約 '+(count/(duration/60)).toFixed(1)+' 次';if(navigator.vibrate)navigator.vibrate([180,100,180]);beep();render();
+}
+function beginExercise(){
+  running=true;$('status').textContent='進行中';timer=setInterval(()=>{remaining--;if(remaining<=0){remaining=0;render();finish()}else render()},1000);render();
 }
 function startPause(){
-  if(running){
-    clearInterval(timer); timer=null; running=false;
-    $('status').textContent='已暫停';
-  }else{
-    if(remaining<=0){remaining=duration;count=0;$('result').style.display='none'}
-    running=true; $('status').textContent='進行中';
-    timer=setInterval(()=>{
-      remaining--;
-      if(remaining<=0){remaining=0;render();finish();return}
-      render();
-    },1000);
-  }
-  render();
+  if(preCountdown){clearInterval(timer);timer=null;preCountdown=false;$('status').textContent='已取消';render();return}
+  if(running){clearInterval(timer);timer=null;running=false;$('status').textContent='已暫停';render();return}
+  if(remaining<=0){remaining=duration;count=0;$('result').style.display='none'}
+  preCountdown=true;preLeft=5;$('status').textContent='準備中';render();
+  timer=setInterval(()=>{preLeft--;if(preLeft<=0){clearInterval(timer);timer=null;preCountdown=false;beginExercise()}else render()},1000);
 }
 $('start').onclick=startPause;
-$('plus').onclick=()=>{count++;render();};
-$('minus').onclick=()=>{if(count>0)count--;render();};
-$('seconds').onchange=()=>{
-  let v=parseInt($('seconds').value)||30; v=Math.max(1,Math.min(3600,v));
-  $('seconds').value=v;
-  if(!running){duration=v;remaining=v;$('status').textContent='準備開始';$('result').style.display='none';render();}
-};
-$('resetTime').onclick=()=>{
-  clearInterval(timer);timer=null;running=false;
-  duration=Math.max(1,parseInt($('seconds').value)||30);remaining=duration;
-  $('status').textContent='準備開始';$('result').style.display='none';render();
-};
-$('resetAll').onclick=()=>{
-  clearInterval(timer);timer=null;running=false;duration=30;remaining=30;count=0;
-  $('seconds').value=30;$('status').textContent='準備開始';$('result').style.display='none';render();
-};
+$('plus').onclick=()=>{count++;render()};
+$('minus').onclick=()=>{if(count>0)count--;render()};
+$('resetTime').onclick=()=>{clearInterval(timer);timer=null;running=false;preCountdown=false;duration=selectedMinute*60+selectedSecond;if(duration<=0)duration=1;remaining=duration;$('status').textContent='準備開始';$('result').style.display='none';render()};
+$('resetAll').onclick=()=>{clearInterval(timer);timer=null;running=false;preCountdown=false;count=0;duration=30;remaining=30;selectedMinute=0;selectedSecond=30;$('minuteWheel').scrollTo({top:0,behavior:'smooth'});$('secondWheel').scrollTo({top:30*ITEM_H,behavior:'smooth'});$('status').textContent='準備開始';$('result').style.display='none';render()};
 render();
 </script>
 </body>

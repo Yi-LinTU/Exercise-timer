@@ -57,6 +57,18 @@ button{font:inherit;border:0;cursor:pointer}
 .setting-summary{text-align:center;color:var(--muted);font-size:12px;margin-top:9px}
 @media(max-height:720px){.app{padding-top:8px}.time{font-size:70px}.rep{margin-top:14px}.count{font-size:80px;margin-bottom:12px}.plus{min-height:92px;font-size:36px}}
 </style>
+
+<style>
+.split-card{margin-top:14px;padding:16px;border-radius:18px;background:#111113;border:1px solid #2c2c2e;display:none}
+.split-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.split-title{font-size:12px;color:#c7c7cc;letter-spacing:1.4px;font-weight:800}
+.split-best{font-size:12px;color:var(--lime);font-weight:800}
+.chart-wrap{width:100%;height:190px;background:#09090a;border-radius:14px;border:1px solid #252527;padding:10px;overflow:hidden}
+#splitChart{width:100%;height:100%;display:block}
+.split-list{margin-top:12px;max-height:180px;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.split-item{display:flex;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:11px;background:#19191b;color:#d1d1d6;font-size:12px;font-variant-numeric:tabular-nums}
+.split-item b{color:#fff}
+</style>
 </head>
 <body>
 <div class="app">
@@ -88,6 +100,14 @@ button{font:inherit;border:0;cursor:pointer}
       <div class="pace" id="resultPace">—</div>
       <div class="pace-label">AVERAGE PACE</div>
     </div>
+    <div class="split-card" id="splitCard">
+      <div class="split-head">
+        <div class="split-title">REP SPLITS</div>
+        <div class="split-best" id="splitBest">BEST —</div>
+      </div>
+      <div class="chart-wrap"><canvas id="splitChart"></canvas></div>
+      <div class="split-list" id="splitList"></div>
+    </div>
   </main>
 </div>
 
@@ -109,6 +129,7 @@ button{font:inherit;border:0;cursor:pointer}
 
 <script>
 let duration=1200,remaining=1200,count=0,timer=null,running=false,preCountdown=false,preLeft=0;
+let repSplits=[],workoutStartMs=null,lastRepMs=null;
 let selectedMinute=20,selectedSecond=0;
 const ITEM_H=46,$=id=>document.getElementById(id);
 
@@ -167,31 +188,85 @@ function finishSound(){
   tone(900,.14,.18,.18);
   tone(1200,.28,.22,.36);
 }
+
+function clearRepData(){
+  repSplits=[];workoutStartMs=null;lastRepMs=null;
+  $('splitCard').style.display='none';
+  $('splitList').innerHTML='';
+}
+function recordRep(){
+  const now=performance.now();
+  const base=lastRepMs ?? workoutStartMs ?? now;
+  repSplits.push(Math.max(0,(now-base)/1000));
+  lastRepMs=now;
+}
+function renderSplitList(){
+  const list=$('splitList');list.innerHTML='';
+  repSplits.forEach((sec,i)=>{
+    const row=document.createElement('div');
+    row.className='split-item';
+    row.innerHTML='<span>REP '+(i+1)+'</span><b>'+sec.toFixed(2)+' s</b>';
+    list.appendChild(row);
+  });
+  $('splitBest').textContent=repSplits.length?'BEST '+Math.min(...repSplits).toFixed(2)+' s':'BEST —';
+}
+function drawSplitChart(){
+  const canvas=$('splitChart'),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  canvas.width=Math.max(1,Math.round(rect.width*dpr));
+  canvas.height=Math.max(1,Math.round(rect.height*dpr));
+  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  const w=rect.width,h=rect.height,p={l:36,r:10,t:14,b:26};
+  const pw=w-p.l-p.r,ph=h-p.t-p.b,data=repSplits;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle='#2c2c2e';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){const y=p.t+ph*i/3;ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(w-p.r,y);ctx.stroke()}
+  if(!data.length)return;
+  let max=Math.max(...data),min=Math.min(...data);
+  if(max===min){max+=0.5;min=Math.max(0,min-0.5)}
+  const range=max-min;
+  ctx.font='10px -apple-system, sans-serif';ctx.fillStyle='#8e8e93';ctx.textAlign='right';ctx.textBaseline='middle';
+  for(let i=0;i<4;i++){const v=max-range*i/3,y=p.t+ph*i/3;ctx.fillText(v.toFixed(1)+'s',p.l-5,y)}
+  const x=i=>data.length===1?p.l+pw/2:p.l+pw*i/(data.length-1);
+  const y=v=>p.t+(max-v)/range*ph;
+  ctx.strokeStyle='#C6FF00';ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();
+  data.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.stroke();
+  ctx.fillStyle='#C6FF00';
+  data.forEach((v,i)=>{ctx.beginPath();ctx.arc(x(i),y(v),3.5,0,Math.PI*2);ctx.fill()});
+  ctx.fillStyle='#8e8e93';ctx.textAlign='center';ctx.textBaseline='top';
+  const step=Math.max(1,Math.ceil(data.length/6));
+  for(let i=0;i<data.length;i+=step)ctx.fillText(String(i+1),x(i),h-p.b+7);
+  if((data.length-1)%step!==0&&data.length>1)ctx.fillText(String(data.length),x(data.length-1),h-p.b+7);
+}
+function showRepAnalysis(){
+  if(!repSplits.length){$('splitCard').style.display='none';return}
+  $('splitCard').style.display='block';renderSplitList();requestAnimationFrame(drawSplitChart);
+}
+
 function finish(){
   clearInterval(timer);timer=null;running=false;preCountdown=false;
   $('status').textContent='Time!';
   $('result').style.display='block';
   $('resultCount').textContent=count+' '+(count===1?'REP':'REPS');
   $('resultPace').textContent=count>0?(duration/count).toFixed(2)+' SEC / REP':'—';
-  if(navigator.vibrate)navigator.vibrate([180,100,180]);finishSound();render();
+  if(navigator.vibrate)navigator.vibrate([180,100,180]);finishSound();render();showRepAnalysis();
 }
 function beginExercise(){
   startSound();
-  running=true;$('status').textContent='Go!';
+  running=true;workoutStartMs=performance.now();lastRepMs=null;$('status').textContent='Go!';
   timer=setInterval(()=>{remaining--;if(remaining<=0){remaining=0;render();finish()}else render()},1000);
   render();
 }
 function startPause(){
   if(preCountdown){clearInterval(timer);timer=null;preCountdown=false;$('status').textContent='Cancelled · '+fmt(remaining);render();return}
   if(running){clearInterval(timer);timer=null;running=false;$('status').textContent='Paused · '+fmt(remaining);render();return}
-  if(remaining<=0){remaining=duration;count=0;$('result').style.display='none'}
+  if(remaining<=0){remaining=duration;count=0;clearRepData();$('result').style.display='none'}
   preCountdown=true;preLeft=5;$('status').textContent='Get ready';render();pulsePrep();countdownSound(preLeft);
   timer=setInterval(()=>{preLeft--;if(preLeft<=0){clearInterval(timer);timer=null;preCountdown=false;beginExercise()}else{render();pulsePrep();countdownSound(preLeft)}},1000);
 }
 $('start').onclick=startPause;
-$('plus').onclick=()=>{count++;render()};
-$('minus').onclick=()=>{if(count>0)count--;render()};
-$('reset').onclick=()=>{clearInterval(timer);timer=null;running=false;preCountdown=false;remaining=duration;count=0;$('result').style.display='none';$('status').textContent='Ready · '+fmt(duration);render()};
+$('plus').onclick=()=>{if(running){recordRep();count++;render()}};
+$('minus').onclick=()=>{if(count>0){count--;if(repSplits.length)repSplits.pop();lastRepMs=workoutStartMs===null?null:workoutStartMs+repSplits.reduce((a,b)=>a+b,0)*1000;render();if($('splitCard').style.display==='block')showRepAnalysis()}};
+$('reset').onclick=()=>{clearInterval(timer);timer=null;running=false;preCountdown=false;remaining=duration;count=0;clearRepData();$('result').style.display='none';$('status').textContent='Ready · '+fmt(duration);render()};
 
 function openSettings(){if(running||preCountdown)return;$('settingsModal').classList.add('open')}
 function closeSettings(){$('settingsModal').classList.remove('open')}
@@ -200,8 +275,9 @@ $('closeSettings').onclick=closeSettings;
 $('settingsModal').addEventListener('click',e=>{if(e.target===$('settingsModal'))closeSettings()});
 $('applyTime').onclick=()=>{
   let d=selectedMinute*60+selectedSecond;if(d<=0)d=1;
-  duration=d;remaining=d;count=0;$('result').style.display='none';$('status').textContent='Ready · '+fmt(duration);render();closeSettings();
+  duration=d;remaining=d;count=0;clearRepData();$('result').style.display='none';$('status').textContent='Ready · '+fmt(duration);render();closeSettings();
 };
+window.addEventListener('resize',()=>{if($('splitCard').style.display==='block')drawSplitChart()});
 render();
 </script>
 </body>
